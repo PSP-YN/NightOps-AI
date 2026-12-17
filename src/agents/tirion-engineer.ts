@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { mkdir, writeFile, unlink } from "node:fs/promises";
+import { mkdir, writeFile, unlink, symlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { resolve, relative, isAbsolute } from "node:path";
+import { resolve, relative, isAbsolute, dirname } from "node:path";
+import { homedir } from "node:os";
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
 import { config } from "../infra/config.js";
@@ -142,4 +143,53 @@ export async function validateTirionPatch(patch: string, expectedRelativePath: s
   const deletions = (patch.match(/^-(?!-).*/gm) || []).length;
   if (additions + deletions > 120) throw new Error("Patch exceeds the 120-line change limit.");
   return { patchId, patchPath, targetPath: normalizedTarget, additions, deletions };
+}
+
+
+export interface WorktreeCheck { name: string; ok: boolean; output: string; }
+export interface WorktreeResult {
+  status: "tests_passed_waiting_for_sonar" | "verification_failed";
+  branchName: string;
+  worktreePath: string;
+  checks: WorktreeCheck[];
+  diffStat: string;
+  diff: string;
+}
+
+export async function applyPatchInWorktree(patchId: string, patchPath: string, cwd: string, explicitApproval: boolean): Promise<WorktreeResult> {
+  if (!explicitApproval) throw new Error("Explicit human approval is required before applying a patch.");
+  if (!/^[0-9a-f-]{36}$/i.test(patchId)) throw new Error("Invalid patch identifier.");
+  const root = resolve(cwd);
+  const status = await execFileAsync("git", ["status", "--porcelain"], { cwd: root, maxBuffer: 1024 * 1024 });
+  if (status.stdout.trim()) throw new Error("Main repository must be clean before creating a repair worktree. Commit or stash unrelated changes first.");
+  const patchRoot = resolve(config.dataDir, "patches");
+  const patchRelative = relative(patchRoot, resolve(patchPath));
+  if (!patchRelative || patchRelative.startsWith("..") || isAbsolute(patchRelative) || !patchRelative.endsWith(".patch")) throw new Error("Patch file is outside the NightOps patch store.");
+  const branchName = `nightops/repair/${patchId}`;
+  const worktreePath = resolve(homedir(), ".cache", "nightops-ai", "worktrees", patchId);
+  await mkdir(dirname(worktreePath), { recursive: true });
+  await execFileAsync("git", ["worktree", "add", "-b", branchName, worktreePath, "HEAD"], { cwd: root, timeout: 30000, maxBuffer: 2 * 1024 * 1024 });
+  try {
+    await symlink(resolve(root, "node_modules"), resolve(worktreePath, "node_modules"), "dir");
+    await execFileAsync("git", ["apply", "--check", resolve(patchPath)], { cwd: worktreePath, maxBuffer: 2 * 1024 * 1024 });
+    await execFileAsync("git", ["apply", resolve(patchPath)], { cwd: worktreePath, maxBuffer: 2 * 1024 * 1024 });
+    await execFileAsync("git", ["diff", "--check"], { cwd: worktreePath, maxBuffer: 2 * 1024 * 1024 });
+  } catch (error) {
+    await execFileAsync("git", ["worktree", "remove", "--force", worktreePath], { cwd: root }).catch(() => undefined);
+    await execFileAsync("git", ["branch", "-D", branchName], { cwd: root }).catch(() => undefined);
+    throw error;
+  }
+  const checks: WorktreeCheck[] = [];
+  for (const [name, args] of [["typecheck", ["run", "typecheck"]], ["tests", ["test"]], ["build", ["run", "build"]]] as const) {
+    try {
+      const result = await execFileAsync("npm", [...args], { cwd: worktreePath, timeout: 180000, maxBuffer: 5 * 1024 * 1024 });
+      checks.push({ name, ok: true, output: `${result.stdout}${result.stderr}`.slice(-12000) });
+    } catch (error) {
+      const result = error as Error & { stdout?: string; stderr?: string };
+      checks.push({ name, ok: false, output: `${result.stdout || ""}${result.stderr || result.message}`.slice(-12000) });
+    }
+  }
+  const diffStat = (await execFileAsync("git", ["diff", "--stat"], { cwd: worktreePath, maxBuffer: 2 * 1024 * 1024 })).stdout;
+  const diff = (await execFileAsync("git", ["diff", "--"], { cwd: worktreePath, maxBuffer: 2 * 1024 * 1024 })).stdout;
+  return { status: checks.every((check) => check.ok) ? "tests_passed_waiting_for_sonar" : "verification_failed", branchName, worktreePath, checks, diffStat, diff: diff.slice(0, 40000) };
 }

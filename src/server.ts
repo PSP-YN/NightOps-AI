@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
 import { resolve, relative, isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
 import { config, publicConfig } from "./infra/config.js";
@@ -7,7 +7,7 @@ import { AuditLog } from "./infra/audit-log.js";
 import { SonarClient } from "./integrations/sonar.js";
 import { classifyIssue } from "./domain/risk.js";
 import { planWithOmega } from "./agents/omega-planner.js";
-import { runTirionTask, validateTirionPatch } from "./agents/tirion-engineer.js";
+import { runTirionTask, validateTirionPatch, applyPatchInWorktree } from "./agents/tirion-engineer.js";
 import { buildMorningReport, renderMorningReportMarkdown } from "./report/morning-report.js";
 import type { RunSummary } from "./domain/types.js";
 
@@ -70,6 +70,12 @@ function issueFilePath(component: string): string {
 }
 
 async function proposeRepair(issueKey: string) {
+  const gitStatus = await import("node:child_process");
+  const { execFile } = gitStatus;
+  const status = await new Promise<string>((resolveStatus, reject) => {
+    execFile("git", ["status", "--porcelain"], { cwd: process.cwd() }, (error, stdout) => error ? reject(error) : resolveStatus(stdout));
+  });
+  if (status.trim()) throw new Error("Main repository must be clean before generating a repair patch. Commit or stash unrelated changes first.");
   if (!latestReport) throw new Error("Run a SonarQube scan before requesting a repair.");
   const finding = latestReport.findings.find((item) => item.issue.key === issueKey);
   if (!finding) throw new Error("The requested issue is not present in the latest SonarQube report.");
@@ -123,6 +129,30 @@ const server = createServer(async (req, res) => {
       if (typeof body.issueKey !== "string" || !body.issueKey.trim()) return send(res, 400, { error: "issueKey is required." });
       const proposal = await proposeRepair(body.issueKey.trim());
       return send(res, 201, proposal);
+    }
+    if (req.method === "GET" && url.pathname === "/api/patches") {
+      const patchDir = resolve(config.dataDir, "patches");
+      const names = await readdir(patchDir).catch(() => []);
+      const proposals = await Promise.all(names.filter((name) => name.endsWith(".json")).map(async (name) => {
+        try { return JSON.parse(await readFile(resolve(patchDir, name), "utf8")) as Record<string, unknown>; } catch { return null; }
+      }));
+      return send(res, 200, { patches: proposals.filter(Boolean) });
+    }
+    const applyMatch = url.pathname.match(/^\/api\/patches\/([0-9a-f-]{36})\/apply$/i);
+    if (req.method === "POST" && applyMatch) {
+      const body = await bodyJson(req);
+      if (body.approved !== true) return send(res, 400, { error: "Set approved=true to confirm applying this patch to an isolated worktree." });
+      const patchId = applyMatch[1];
+      if (!patchId) return send(res, 400, { error: "Invalid patch identifier." });
+      const patchDir = resolve(config.dataDir, "patches");
+      const metadataPath = resolve(patchDir, `${patchId}.json`);
+      const metadata = JSON.parse(await readFile(metadataPath, "utf8")) as Record<string, unknown>;
+      if (metadata.status !== "proposed" || metadata.patchId !== patchId || typeof metadata.patchPath !== "string") return send(res, 409, { error: "Patch is not in the proposed state." });
+      const result = await applyPatchInWorktree(patchId, metadata.patchPath, process.cwd(), true);
+      const updated = { ...metadata, status: result.status, branchName: result.branchName, worktreePath: result.worktreePath, checks: result.checks, diffStat: result.diffStat };
+      await writeFile(metadataPath, JSON.stringify(updated, null, 2), { mode: 0o600 });
+      await audit.append({ id: randomUUID(), at: new Date().toISOString(), runId: String(latestReport?.run.id || patchId), phase: "verification", status: result.status === "tests_passed_waiting_for_sonar" ? "completed" : "failed", details: { patchId, branchName: result.branchName, worktreePath: result.worktreePath, checks: result.checks.map((check) => ({ name: check.name, ok: check.ok })) } });
+      return send(res, 200, { ...updated, diff: result.diff, note: "Patch applied only in a separate local worktree. No commit, push, pull request, or merge was performed." });
     }
     return send(res, 404, { error: "Not found" });
   } catch (error) {

@@ -13,7 +13,7 @@ NightOps AI is a local-first, auditable software-maintenance crew. It reads Sona
 - Morning report in JSON or Markdown.
 - Immutable safety rules: no auto-merge, no finding suppression, no quality-gate weakening, no destructive commands.
 
-Patch proposals are not applied automatically. Isolated worktree application, automated tests after application, Sonar branch analysis, draft-PR creation, and six-hour unattended recovery testing are still in progress.
+Patch proposals are not applied automatically. A user-approved action creates a separate local Git worktree and runs typecheck, tests, and build there. The main branch remains untouched. Sonar branch analysis, gated draft-PR creation, and the six-hour unattended recovery run are still in progress.
 
 ## Requirements
 
@@ -74,7 +74,7 @@ npm audit
 
 ## Safety model
 
-NightOps is intentionally review-first. Critical findings and all security vulnerabilities are blocked from automatic modification. Major bugs are routed to review. Only low-severity non-security findings are candidates for a Tirion patch. Patch generation does not modify source files. Any future application step must use an isolated worktree, pass tests and the unchanged SonarQube quality gate, and require explicit human approval before a draft pull request. The quality gate is never modified or weakened.
+NightOps is intentionally review-first. Critical findings and all security vulnerabilities are blocked from automatic modification. Major bugs are routed to review. Only low-severity non-security findings are candidates for a Tirion patch. Patch generation does not modify source files. Applying a proposal requires an explicit user action and creates a separate local branch/worktree; it never edits the main worktree or pushes changes. A draft pull request remains blocked until the isolated patch passes tests, the unchanged SonarQube quality gate passes, and a human explicitly approves publication. The quality gate is never modified or weakened.
 
 ## Evidence and local data
 
