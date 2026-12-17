@@ -48,4 +48,6 @@ gh variable set SONAR_PROJECT_KEY --repo "$REPO" --body "$SONAR_PROJECT_KEY"
 printf '%s' "$SONAR_TOKEN" | gh secret set SONAR_TOKEN --repo "$REPO"
 unset SONAR_TOKEN
 
-echo "SonarQube Cloud settings saved locally and in GitHub. The token was not printed."
+gh workflow run sonarcloud.yml --repo "$REPO"
+
+echo "SonarQube Cloud settings saved locally and in GitHub. Sonar analysis was triggered; the token was not printed."
