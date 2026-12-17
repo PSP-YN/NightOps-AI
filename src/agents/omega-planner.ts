@@ -6,7 +6,7 @@ import type { ClassifiedIssue } from "../domain/types.js";
 
 export interface PlannerResult { recommendation: "proceed" | "review" | "stop"; rationale: string; }
 
-function deterministicPlan(findings: ClassifiedIssue[]): PlannerResult {
+export function deterministicPlan(findings: ClassifiedIssue[]): PlannerResult {
   if (findings.some((f) => f.classification === "BLOCKED")) return { recommendation: "stop", rationale: "Blocked findings require human review." };
   if (findings.some((f) => f.classification === "REVIEW")) return { recommendation: "review", rationale: "At least one finding is outside the low-risk allowlist." };
   return { recommendation: "proceed", rationale: "Every finding is within the low-risk allowlist." };

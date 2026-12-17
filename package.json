@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "start": "node dist/server.js",
-    "setup:tirion": "node scripts/configure-tirion.mjs"
+    "setup:tirion": "node scripts/configure-tirion.mjs",
+    "test:coverage": "vitest run --coverage",
+    "setup:sonar": "bash scripts/setup-sonar.sh"
   },
   "dependencies": {
     "@future-agi/omega-core": "1.5.0",
@@ -20,6 +22,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",
     "vitest": "^5.1.2"

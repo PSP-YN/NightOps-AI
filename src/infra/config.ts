@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 
-function loadEnvFile(path = resolve(process.cwd(), ".env")): void {
+export function loadEnvFile(path = resolve(process.cwd(), ".env")): void {
   if (!existsSync(path)) return;
   for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
     const trimmed = line.trim();

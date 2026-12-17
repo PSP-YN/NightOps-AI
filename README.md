@@ -72,6 +72,16 @@ npm run build
 npm audit
 ```
 
+## GitHub quality checks
+
+The CI workflow runs typecheck, all tests, coverage thresholds, production build, and `npm audit`. The SonarQube Cloud workflow runs only after these repository settings exist:
+
+- Repository variable `SONAR_ORGANIZATION`
+- Repository variable `SONAR_PROJECT_KEY`
+- Repository secret `SONAR_TOKEN`
+
+The scanner waits for the existing SonarQube Cloud quality gate. No quality-gate condition is changed or excluded. Create/import the GitHub repository in SonarQube Cloud, keep the default quality gate unchanged, generate a user token, then run `npm run setup:sonar` from this repository. The setup script prompts for the organization and project keys, hides token input, stores the token in the ignored local `.env`, and configures the matching GitHub repository variables/secret without printing the token. Until configured, the Sonar workflow is intentionally skipped.
+
 ## Safety model
 
 NightOps is intentionally review-first. Critical findings and all security vulnerabilities are blocked from automatic modification. Major bugs are routed to review. Only low-severity non-security findings are candidates for a Tirion patch. Patch generation does not modify source files. Applying a proposal requires an explicit user action and creates a separate local branch/worktree; it never edits the main worktree or pushes changes. A draft pull request remains blocked until the isolated patch passes tests, the unchanged SonarQube quality gate passes, and a human explicitly approves publication. The quality gate is never modified or weakened.
