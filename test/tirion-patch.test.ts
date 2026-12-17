@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { unlink, writeFile, readFile } from "node:fs/promises";
+import { unlink, writeFile, readFile, mkdir } from "node:fs/promises";
 import { buildPatchFromTirionOutput, extractUnifiedDiff, validateTirionPatch } from "../src/agents/tirion-engineer.js";
 
 const target = "test/fixtures/.patch-validation-target.ts";
@@ -14,7 +14,7 @@ const validPatch = [
 ].join("\n") + "\n";
 
 const created: string[] = [];
-async function createTarget() { await writeFile(target, original, { mode: 0o600 }); created.push(target); }
+async function createTarget() { await mkdir("test/fixtures", { recursive: true }); await writeFile(target, original, { mode: 0o600 }); created.push(target); }
 afterEach(async () => { await Promise.all(created.splice(0).map((path) => unlink(path).catch(() => undefined))); });
 
 describe("Tirion patch contract", () => {
