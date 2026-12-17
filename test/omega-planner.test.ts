@@ -13,9 +13,9 @@ vi.mock("@future-agi/omega-core", () => ({
   OmegaRuntime: class { constructor(options: Record<string, unknown>) { state.runtimeOptions = options; } },
   FileDurableRunStore: class { constructor(path: string) { state.storePath = path; } async get() { return { output: { content: state.content } }; } },
   DurableRunController: class { async submit(_spec: unknown, input: { input: string }) { state.input = input.input; return { id: state.recordId }; } },
-  DurableRunWorker: class { constructor(options: Record<string, unknown>) { state.workerOptions = options; } async run() { state.runs += 1; } }
+  DurableRunWorker: class { constructor(options: Record<string, unknown>) { state.workerOptions = options; } async run() { state.runs += 1; return { workerId: "test-worker", dispatched: 0, idlePolls: 1, startedAt: "now", endedAt: "now", durationMs: 0, stoppedReason: "idle", runs: [] }; } }
 }));
-import { deterministicPlan, planWithOmega } from "../src/agents/omega-planner.js";
+import { deterministicPlan, planWithOmega, resumeDurableOmegaRuns } from "../src/agents/omega-planner.js";
 
 const issue: SonarIssue = { key: "k1", rule: "ts:S100", severity: "MINOR", type: "CODE_SMELL", message: "Test", component: "proj:src/a.ts", project: "proj" };
 const safe: ClassifiedIssue = { issue, classification: "SAFE", score: 25, reasons: ["low risk"] };
@@ -40,7 +40,15 @@ describe("durable Omega planning", () => {
     expect(state.storePath).toContain("omega-runs.jsonl");
     expect(JSON.parse(state.input).findings[0].classification).toBe("SAFE");
     expect(state.runtimeOptions.contextCapture).toBe("off");
-    expect(state.workerOptions.maxRuns).toBe(1);
+    expect(state.workerOptions.idleTimeoutMs).toBe(250);
+    expect(state.workerOptions.recoverStaleAfterMs).toBe(30000);
+  });
+
+  it("resumes pending durable work during startup recovery", async () => {
+    const result = await resumeDurableOmegaRuns();
+    expect(result.stoppedReason).toBe("idle");
+    expect(state.runs).toBe(1);
+    expect(state.workerOptions.recoverStaleAfterMs).toBe(30000);
   });
 
   it("uses deterministic review when the model incorrectly says proceed", async () => {

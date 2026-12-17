@@ -28,7 +28,7 @@ export const config = {
   ollamaHost: process.env.OLLAMA_HOST || "http://127.0.0.1:11434",
   tirionBin: process.env.TIRION_BIN || "tirion",
   tirionConfigSet: process.env.TIRION_CONFIG_SET || "nightops",
-  dataDir: resolve(process.cwd(), ".nightops")
+  dataDir: resolve(process.cwd(), process.env.NIGHTOPS_DATA_DIR || ".nightops")
 };
 
 export function publicConfig() {

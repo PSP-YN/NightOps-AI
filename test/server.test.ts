@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -57,6 +57,7 @@ describe("NightOps HTTP API", () => {
       expect((await fetch(`${base}/api/config`).then((r) => r.json())).sonarConfigured).toBe(false);
       expect(await fetch(`${base}/api/status`).then((r) => r.json())).toMatchObject({ activeRun: null, latestReport: null });
       expect((await fetch(`${base}/api/events`).then((r) => r.json())).events).toEqual([]);
+      expect(await fetch(`${base}/api/overnight`).then((r) => r.json())).toEqual({ state: null, events: [] });
       expect((await fetch(`${base}/api/patches`).then((r) => r.json())).patches).toEqual([]);
       expect((await fetch(`${base}/api/report`)).status).toBe(404);
       expect((await fetch(`${base}/api/report?format=markdown`)).status).toBe(404);
@@ -66,6 +67,18 @@ describe("NightOps HTTP API", () => {
       expect((await fetch(`${base}/api/patches/${id}/apply`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(400);
       expect((await fetch(`${base}/unknown`)).status).toBe(404);
       expect((await fetch(`${base}/api/repair`, { method: "POST", headers: { "content-type": "application/json" }, body: "{" })).status).toBe(500);
+    });
+  });
+
+  it("returns persisted overnight checkpoints and valid event lines", async () => {
+    const state = { id: "overnight-test", status: "running", deadlineAt: "2026-12-18T06:00:00.000Z", cycleCount: 2 };
+    await writeFile(join(temp, "overnight-state.json"), JSON.stringify(state));
+    await writeFile(join(temp, "overnight-events.jsonl"), `not-json\n${JSON.stringify({ at: "now", phase: "cycle", status: "completed" })}\n`);
+    const app = createApp({ audit: new AuditLog(join(temp, "audit.jsonl")) });
+    await withServer(app, async (base) => {
+      const result = await fetch(`${base}/api/overnight`).then((r) => r.json());
+      expect(result.state).toMatchObject({ id: "overnight-test", cycleCount: 2 });
+      expect(result.events).toEqual([{ at: "now", phase: "cycle", status: "completed" }]);
     });
   });
 

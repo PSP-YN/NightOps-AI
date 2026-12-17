@@ -8,7 +8,7 @@ import { config, publicConfig } from "./infra/config.js";
 import { AuditLog } from "./infra/audit-log.js";
 import { SonarClient } from "./integrations/sonar.js";
 import { classifyIssue } from "./domain/risk.js";
-import { planWithOmega } from "./agents/omega-planner.js";
+import { planWithOmega, resumeDurableOmegaRuns } from "./agents/omega-planner.js";
 import { runTirionTask, validateTirionPatch, applyPatchInWorktree } from "./agents/tirion-engineer.js";
 import { buildMorningReport, renderMorningReportMarkdown } from "./report/morning-report.js";
 import type { RunSummary } from "./domain/types.js";
@@ -133,6 +133,14 @@ export function createApp(dependencies: ServerDependencies = {}): Server {
       if (req.method === "GET" && url.pathname === "/api/config") return send(res, 200, getPublicConfig());
       if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, { activeRun, latestReport });
       if (req.method === "GET" && url.pathname === "/api/events") return send(res, 200, { events: await audit.list() });
+      if (req.method === "GET" && url.pathname === "/api/overnight") {
+        const statePath = resolve(config.dataDir, "overnight-state.json");
+        const eventsPath = resolve(config.dataDir, "overnight-events.jsonl");
+        const state = await readFile(statePath, "utf8").then((value) => JSON.parse(value) as Record<string, unknown>).catch(() => null);
+        const rawEvents = await readFile(eventsPath, "utf8").catch(() => "");
+        const events = rawEvents.split(/\r?\n/).filter(Boolean).slice(-100).flatMap((line) => { try { return [JSON.parse(line) as Record<string, unknown>]; } catch { return []; } });
+        return send(res, 200, { state, events });
+      }
       if (req.method === "GET" && url.pathname === "/api/report") {
         if (!latestReport) return send(res, 404, { error: "No report is available yet." });
         if (url.searchParams.get("format") === "markdown") return send(res, 200, renderMorningReportMarkdown(latestReport), "text/markdown; charset=utf-8");
@@ -189,4 +197,7 @@ export function startServer(server: Server = createApp()): Server {
   return server;
 }
 
-if (process.env.NODE_ENV !== "test") startServer();
+if (process.env.NODE_ENV !== "test" && process.env.NIGHTOPS_NO_AUTO_START !== "1") {
+  void resumeDurableOmegaRuns().catch((error) => console.error("Omega recovery failed:", error));
+  startServer();
+}

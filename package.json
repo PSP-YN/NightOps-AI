@@ -14,7 +14,8 @@
     "start": "node dist/server.js",
     "setup:tirion": "node scripts/configure-tirion.mjs",
     "test:coverage": "vitest run --coverage",
-    "setup:sonar": "bash scripts/setup-sonar.sh"
+    "setup:sonar": "bash scripts/setup-sonar.sh",
+    "overnight": "bash scripts/run-overnight.sh"
   },
   "dependencies": {
     "@future-agi/omega-core": "1.5.0",

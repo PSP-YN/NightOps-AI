@@ -72,6 +72,14 @@ npm run build
 npm audit
 ```
 
+## Six-hour unattended run
+
+After SonarQube Cloud is configured and the laptop is plugged into AC power, run `npm run overnight`. The runner starts a local-only dashboard server, resumes stale Omega jobs, then performs a real Sonar scan every 10 minutes for six hours by default. It may ask Tirion to propose at most one patch per cycle for a SAFE finding; it never applies patches, commits, pushes, opens PRs, or merges automatically.
+
+The runner uses `systemd-inhibit` to block automatic sleep, stores its deadline/checkpoint in `.nightops/overnight-state.json`, and appends real cycle events to `.nightops/overnight-events.jsonl`. If the process or laptop stops, rerunning `npm run overnight` resumes the existing run when its deadline has not passed. A stale Omega job is reclaimed after the configured 30-second stale threshold. Do not delete `.nightops` during the run.
+
+Optional local overrides: `NIGHTOPS_DURATION_MS`, `NIGHTOPS_INTERVAL_MS`, `NIGHTOPS_MAX_REPAIRS_PER_CYCLE`, and `NIGHTOPS_DATA_DIR`. The dashboard URL is also written to `.nightops/overnight-dashboard-url.txt` while the run is active. These change scheduling limits, not SonarQube quality-gate conditions.
+
 ## GitHub quality checks
 
 The CI workflow runs typecheck, all tests, coverage thresholds, production build, and `npm audit`. The SonarQube Cloud workflow runs only after these repository settings exist:
